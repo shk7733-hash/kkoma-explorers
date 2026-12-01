@@ -1,7 +1,7 @@
 /* 꼬마 탐험대 관찰 노트 · 선생님용 앱
  * 화면: T1 로그인 / T2 오늘의 기록(+T2-1 상세) / T3 아이별 기록 / T4 원아 관리 / T5 반 관리·기기
  * 권한: 보기 권한(allClasses 또는 classIds)과 수정 권한(classIds)을 분리했다.
- * 이 파일의 권한 검사는 시연용이다. 실제 배포에서는 서버와 Firestore Rules가 같은 검사를 해야 한다.
+ * 교사 권한은 현재 브라우저 저장소에서 관리한다. 클라우드 데이터 접근은 별도 서버 규칙이 필요하다.
  */
 (function () {
   'use strict';
@@ -29,17 +29,30 @@
       <label>비밀번호<input type="password" name="p" autocomplete="current-password" required></label>
       <p class="err" id="lerr" role="alert"></p>
       <button class="btn primary" type="submit">로그인</button>
-      <button class="btn" type="button" disabled title="Firebase Authentication 연결 후 사용할 수 있어요">Google로 로그인 (Firebase 연결 후)</button>
-      <div class="hint">시연 계정 (비밀번호 모두 demo1234)<br>love@demo.kr · faith@demo.kr · hope@demo.kr (담당 반만)<br>viewer@demo.kr (전체 보기, 사랑반만 수정) · director@demo.kr (전체 보기·수정)</div>
+      <button class="btn" type="button" id="google-login">Google로 로그인</button>
+
     </form></div>`;
+    document.getElementById('google-login').onclick = async ev => {
+      ev.target.disabled = true;
+      try {
+        const t = await K.googleTeacher();
+        sessionStorage.setItem(UKEY, t.id);
+        T.me = t; T.f.from = T.f.to = today(); await refresh(); shell();
+      } catch (error) {
+        document.getElementById('lerr').textContent = error.message;
+        ev.target.disabled = false;
+      }
+    };
     document.getElementById('lf').onsubmit = async ev => {
       ev.preventDefault();
-      const t = await K.verifyTeacher(ev.target.e.value, ev.target.p.value);
+      let t;
+      try { t = await K.verifyTeacher(ev.target.e.value, ev.target.p.value); }
+      catch (error) { document.getElementById('lerr').textContent = error.message; return; }
       if (!t) { document.getElementById('lerr').textContent = '이메일 또는 비밀번호가 맞지 않아요.'; return; }
       sessionStorage.setItem(UKEY, t.id); T.me = t; T.f.from = T.f.to = today(); await refresh(); shell();
     };
   }
-  function logout() { sessionStorage.removeItem(UKEY); T.me = null; loginView(); }
+  async function logout() { await K.signOutTeacher(); sessionStorage.removeItem(UKEY); T.me = null; loginView(); }
 
   /* ---------- 데이터 읽기 (권한 범위만) ---------- */
   async function refresh() {
@@ -187,7 +200,7 @@
   function viewManage(v) {
     const counts = {}; T.records.forEach(r => { counts[r.childId] = (counts[r.childId] || 0) + 1; });
     const canAdd = T.classes.some(c => editable(c.id));
-    v.innerHTML = `<div class="top" style="margin-bottom:8px"><span class="hint">실제 유아 얼굴 사진은 등록하지 않아요. 동물 친구로 구분해요. (이 시연은 가상 이름만 사용)</span>
+    v.innerHTML = `<div class="top" style="margin-bottom:8px"><span class="hint">실제 유아 얼굴 사진은 등록하지 않아요. 동물 친구로 구분해요.</span>
       <button class="btn primary" data-add ${canAdd ? '' : 'disabled'}>＋ 원아 등록</button></div>
       <table><thead><tr><th>동물</th><th>이름</th><th>반</th><th>기록 수</th><th>상태</th><th></th></tr></thead><tbody>
       ${T.children.map(c => { const a = K.animalOf(c.animal), cl = clsOf(c.classId), ed = editable(c.classId);
@@ -333,7 +346,7 @@
   (async function init() {
     await K.ready;
     const uid = sessionStorage.getItem(UKEY);
-    const me = uid ? await DB.get('teachers', uid) : null;
+    const me = await K.currentTeacher();
     if (me && me.active) { T.me = me; T.f.from = T.f.to = today(); await refresh(); shell(); } else loginView();
   })().catch(e => { console.error(e); app.innerHTML = '<p class="empty">앱을 시작하지 못했어요. 이 브라우저에서 저장소(IndexedDB)를 쓸 수 있는지 확인해 주세요.</p>'; });
 })();

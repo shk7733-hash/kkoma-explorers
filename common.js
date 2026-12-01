@@ -1,10 +1,4 @@
-/* 꼬마 탐험대 · 공통 모듈
- * 아이용(kid.html)과 선생님용(teacher.html)이 함께 쓴다.
- * 같은 출처(origin)의 IndexedDB를 "같은 Firebase 프로젝트"처럼 사용한다.
- * 컬렉션·필드 이름은 PRD 6장과 동일하다. 나중에 Firebase로 바꿀 때는
- * 이 파일의 KK.DB (get/all/put/del/subscribe)만 Firestore 호출로 교체하면 된다.
- * 주의: 이 파일의 인증·권한 검사는 "화면 시연용"이다. 실제 보안은 서버와 Firestore Rules가 담당해야 한다.
- */
+/* 꼬마 탐험대 공통 모듈. 인증은 Firebase Authentication, 관찰 데이터는 IndexedDB를 사용합니다. */
 (function (g) {
   'use strict';
 
@@ -72,7 +66,7 @@
     const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10);
   }
 
-  /* ---------- 모의 Firestore (IndexedDB) ---------- */
+  /* ---------- 브라우저 데이터 저장소 (IndexedDB) ---------- */
   const STORES = ['classes', 'teachers', 'teacher_auth', 'children', 'records', 'record_files', 'device_sessions', 'drafts'];
   let dbp = null;
   function open() {
@@ -121,49 +115,38 @@
     }
   };
 
-  /* ---------- 시드(가상 데이터만 사용) ---------- */
-  async function seed() {
-    const cls = await DB.all('classes');
-    if (cls.length) return;
-    const now = Date.now();
-    const classes = [
-      { id: 'love', name: '사랑반', symbol: 'heart', active: true, sortOrder: 1, createdAt: now },
-      { id: 'faith', name: '믿음반', symbol: 'star', active: true, sortOrder: 2, createdAt: now },
-      { id: 'hope', name: '소망반', symbol: 'sprout', active: true, sortOrder: 3, createdAt: now }
-    ];
-    for (const c of classes) await DB.put('classes', c);
-    const teachers = [
-      ['teacher-love', 'love@demo.kr', ['love'], false],
-      ['teacher-faith', 'faith@demo.kr', ['faith'], false],
-      ['teacher-hope', 'hope@demo.kr', ['hope'], false],
-      ['teacher-viewer', 'viewer@demo.kr', ['love'], true],               // 전체 열람 + 사랑반만 수정
-      ['teacher-director', 'director@demo.kr', ['love', 'faith', 'hope'], true]
-    ];
-    const hash = await sha256('demo1234');
-    for (const [uid, email, classIds, allClasses] of teachers) {
-      await DB.put('teachers', { id: uid, email, role: 'teacher', classIds, allClasses, active: true });
-      await DB.put('teacher_auth', { id: email, uid, hash }); // 시연용. 실제는 Firebase Authentication
-    }
-    const kids = [
-      ['love', '김하늘', 'rabbit'], ['love', '이도윤', 'bear'], ['love', '박서아', 'cat'], ['love', '최하준', 'panda'],
-      ['faith', '정시우', 'fox'], ['faith', '한지아', 'koala'], ['faith', '오유준', 'penguin'], ['faith', '강나은', 'duck'],
-      ['hope', '윤서진', 'otter'], ['hope', '임하린', 'chick'], ['hope', '송민재', 'sheep'], ['hope', '조예나', 'frog']
-    ];
-    let i = 0;
-    for (const [classId, name, animal] of kids) {
-      await DB.put('children', { id: 'c' + (++i), classId, name, animal, color: PASTELS[i % PASTELS.length], active: true, createdAt: now });
-    }
-  }
-  const ready = (async () => { await open(); await seed(); })();
+  const ready = open();
 
-  /* ---------- 교사 인증(시연용) ---------- */
+  async function teacherFor(user) {
+    if (!user || !user.emailVerified) return null;
+    let teacher = await DB.get('teachers', user.uid);
+    if (!teacher && user.email.toLowerCase() === 'shk7733@naver.com') {
+      const classes = await DB.all('classes');
+      teacher = { id: user.uid, email: user.email, active: true, role: 'teacher',
+        classIds: classes.map(c => c.id), allClasses: true };
+      await DB.put('teachers', teacher);
+    }
+    if (!teacher || !teacher.active) throw new Error('등록된 교사 권한이 없습니다. 관리자에게 문의해 주세요.');
+    return teacher;
+  }
+  async function googleTeacher() {
+    if (location.protocol === 'file:') throw new Error('http://localhost:8000 주소에서 열어 주세요.');
+    const { auth, sdk, provider } = await window.KKFirebase;
+    const result = await sdk.signInWithPopup(auth, provider);
+    return teacherFor(result.user);
+  }
   async function verifyTeacher(email, pw) {
-    email = String(email || '').trim().toLowerCase();
-    const a = await DB.get('teacher_auth', email);
-    if (!a) return null;
-    if (a.hash !== await sha256(pw || '')) return null;
-    const t = await DB.get('teachers', a.uid);
-    return (t && t.active) ? t : null;
+    const { auth, sdk } = await window.KKFirebase;
+    const result = await sdk.signInWithEmailAndPassword(auth, email.trim(), pw);
+    return teacherFor(result.user);
+  }
+  async function currentTeacher() {
+    const { auth } = await window.KKFirebase;
+    return teacherFor(auth.currentUser);
+  }
+  async function signOutTeacher() {
+    const { auth, sdk } = await window.KKFirebase;
+    await sdk.signOut(auth);
   }
   const canView = (t, classId) => !!t && (t.allClasses || t.classIds.includes(classId));
   const canEdit = (t, classId) => !!t && t.classIds.includes(classId);
@@ -236,23 +219,25 @@
         <label>이메일<input type="email" id="at-e" autocomplete="username"></label>
         <label>비밀번호<input type="password" id="at-p" autocomplete="current-password"></label>
         <p class="err" id="at-err" role="alert"></p>
-        <div class="modal-actions"><button class="btn-no" data-v="0">취소</button><button class="btn-yes" data-v="1">확인</button></div>`);
-      const go = async () => {
-        const t = await verifyTeacher(m.el.querySelector('#at-e').value, m.el.querySelector('#at-p').value);
+        <div class="modal-actions"><button class="btn-no" data-v="0">취소</button><button class="btn-yes" data-v="google">Google로 확인</button><button class="btn-yes" data-v="1">확인</button></div>`);
+      const go = async (google = false) => {
+        let t;
+        try { t = google ? await googleTeacher() : await verifyTeacher(m.el.querySelector('#at-e').value, m.el.querySelector('#at-p').value); }
+        catch (error) { m.el.querySelector('#at-err').textContent = error.message; return; }
         if (!t) { m.el.querySelector('#at-err').textContent = '이메일 또는 비밀번호가 맞지 않아요.'; return; }
         if (o.check && !o.check(t)) { m.el.querySelector('#at-err').textContent = o.checkMsg || '이 작업을 할 권한이 없어요.'; return; }
         m.close(); res(t);
       };
       m.el.addEventListener('click', e => {
         const b = e.target.closest('button[data-v]'); if (!b) return;
-        if (b.dataset.v === '0') { m.close(); res(null); } else go();
+        if (b.dataset.v === '0') { m.close(); res(null); } else go(b.dataset.v === 'google');
       });
       m.el.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
       setTimeout(() => { const i = m.el.querySelector('#at-e'); i && i.focus(); }, 30);
     });
   }
 
-  /* ---------- 파일(사진·녹음) 불러오기 : 모의 Drive ---------- */
+  /* ---------- 파일(사진·녹음) 불러오기 : 브라우저 파일 저장소 ---------- */
   const urlCache = new Map();
   async function fileUrl(fileId) {
     if (!fileId) return null;
@@ -273,7 +258,7 @@
     CONFIG, ANIMALS, EMOTIONS, AREAS, PASTELS, DB, ready, esc, uuid, sha256,
     animalOf, emotionOf, symbolEmoji, SYMBOL_EMOJI,
     seoul, dateLine, isoParts, addDays,
-    verifyTeacher, canView, canEdit,
+    verifyTeacher, googleTeacher, currentTeacher, signOutTeacher, canView, canEdit,
     resizeImage, speak, chime, soundOn, setSound,
     toast, modal, confirmBox, askTeacher, fileUrl, hydrateImages
   };

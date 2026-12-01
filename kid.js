@@ -143,11 +143,15 @@
       <p class="note">선생님이 이 태블릿을 아이들이 쓸 수 있게 승인해 주세요.<br>선생님 로그인 정보는 이 기기에 저장되지 않아요.</p>
       <form class="approve" id="f-a0"><label>이메일<input type="email" name="e" autocomplete="username" required></label>
       <label>비밀번호<input type="password" name="p" autocomplete="current-password" required></label>
-      <p class="err" id="a0-err" role="alert"></p><button class="btn mint" type="submit">확인</button>
-      <p class="note">시연 계정: love@demo.kr / demo1234</p></form></div>`;
+      <p class="err" id="a0-err" role="alert"></p><button class="btn mint" type="submit">확인</button><button class="btn mint" type="button" id="kid-google">Google로 승인</button>
+      </form></div>`;
+    document.getElementById('kid-google').onclick = () => document.getElementById('f-a0').onsubmit({ preventDefault() {}, target: document.getElementById('f-a0'), google: true });
     document.getElementById('f-a0').onsubmit = async ev => {
       ev.preventDefault();
-      const f = ev.target, t = await K.verifyTeacher(f.e.value, f.p.value);
+      const f = ev.target;
+      let t;
+      try { t = ev.google ? await K.googleTeacher() : await K.verifyTeacher(f.e.value, f.p.value); }
+      catch (error) { document.getElementById('a0-err').textContent = error.message; return; }
       if (!t) { document.getElementById('a0-err').textContent = '이메일 또는 비밀번호가 맞지 않아요.'; return; }
       if (!t.classIds.length) { document.getElementById('a0-err').textContent = '담당 반이 없어요.'; return; }
       const classes = (await DB.all('classes')).filter(c => c.active && t.classIds.includes(c.id)).sort((a, b) => a.sortOrder - b.sortOrder);
