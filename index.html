@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>꼬마 탐험대 · 시작</title>
+<style>
+body{margin:0;font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;background:#FFFBF3;color:#1F4A3D;display:flex;justify-content:center;padding:32px 16px}
+main{max-width:640px;width:100%}
+h1{margin:0 0 6px}
+a.card{display:block;border:3px solid #1F4A3D;border-radius:22px;padding:18px 20px;margin:14px 0;text-decoration:none;color:inherit;background:#E1F2E8}
+a.card.t{background:#fff;border-color:#315B50}
+a.card b{font-size:22px}
+.note{font-size:14px;background:#fff;border-radius:12px;padding:12px 14px;line-height:1.6}
+button{font:inherit;padding:8px 14px;border-radius:10px;border:1px solid #315B50;background:#fff;cursor:pointer}
+</style>
+</head>
+<body><main>
+<h1>🌱 꼬마 탐험대</h1>
+<p>찰칵! 이야기하고, 자연의 비밀을 발견해요.</p>
+<a class="card" href="kid.html"><b>🧒 아이용 앱</b><br>태블릿(가로) · 스마트폰(세로)에서 열어요</a>
+<a class="card t" href="teacher.html"><b>👩‍🏫 선생님용 앱 (꼬마 탐험대 관찰 노트)</b><br>PC 넓은 화면에서 열어요</a>
+<div class="note">
+<b>시연 계정</b> (비밀번호 모두 <code>demo1234</code>)<br>
+love@demo.kr · faith@demo.kr · hope@demo.kr — 담당 반만<br>
+viewer@demo.kr — 전체 반 보기, 사랑반만 수정<br>
+director@demo.kr — 전체 반 보기·수정<br><br>
+이 버전은 Firebase 연결 전 시연용이에요. 데이터는 이 브라우저의 저장소(IndexedDB)에만 있고, 두 앱이 같은 주소(origin)에서 열릴 때만 서로 보여요. 가상 이름만 쓰고 실제 유아 정보는 넣지 마세요.
+<p><button id="reset">시연 데이터 모두 지우기</button></p>
+</div>
+</main>
+<script src="common.js"></script>
+<script>
+document.getElementById('reset').onclick=async()=>{
+  if(!confirm('이 브라우저에 저장된 시연 데이터(원아·기록·사진·녹음·승인 기기)를 모두 지울까요?'))return;
+  await KK.ready; await KK.DB.resetAll(); localStorage.removeItem('kk_device_session'); sessionStorage.clear();
+  alert('지웠어요. 다시 열면 기본 가상 데이터가 만들어져요.');
+};
+</script>
+</body></html>
